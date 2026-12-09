@@ -1,0 +1,43 @@
+name: Publish Octave Android Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Workflow run ID containing octave-aarch64-android artifact"
+        required: true
+        default: "48239539185"
+      tag:
+        description: "Release tag"
+        required: true
+        default: "v9.4.0-android-arm64"
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Octave Android artifact from run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dist
+          gh run download "${{ github.event.inputs.run_id }}" -R "${{ github.repository }}" -n octave-aarch64-android -D dist
+          ls -lh dist
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ github.event.inputs.tag }}"
+          if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber -R "${{ github.repository }}"
+          else
+            gh release create "$TAG" dist/* \
+              -R "${{ github.repository }}" \
+              --title "GNU Octave 9.4.0 for Android ARM64 ($TAG)" \
+              --notes "Cross-compiled GNU Octave 9.4.0 CLI & Engine (OpenBLAS + LAPACK + FFTW3 + PCRE2 + GLPK + Readline) for aarch64-linux-android (API 28+, relocatable with RPATH=\$ORIGIN/../lib)."
+          fi
