@@ -57,9 +57,9 @@ if [ ! -f "$DEPS_PREFIX/.deps_done" ]; then
     curl -fSL --retry 3 "https://ftp.gnu.org/gnu/ncurses/ncurses-6.5.tar.gz" -o ncurses.tar.gz
     tar -xzf ncurses.tar.gz && cd ncurses-6.5
     ./configure --host="$HOST" --prefix="$DEPS_PREFIX" --without-shared --with-normal \
-      --without-debug --without-ada --without-cxx-binding --without-tests \
+      --without-debug --without-ada --without-cxx-binding --without-tests --without-progs \
       --enable-widec --with-termlib CFLAGS="$COMMON_CFLAGS" LDFLAGS="$COMMON_LDFLAGS"
-    make -j"$NPROC" && make install
+    make -j"$NPROC" && make install.libs install.includes
     ln -sf libncursesw.a "$DEPS_PREFIX/lib/libncurses.a" || true
     ln -sf libtinfow.a "$DEPS_PREFIX/lib/libtinfo.a" || true
   fi
