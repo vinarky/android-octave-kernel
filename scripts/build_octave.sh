@@ -70,12 +70,11 @@ export LIBS="-lgfortran -ltinfo -lm"
   ac_cv_func_mmap_fixed_mapped=yes \
   gl_cv_func_working_mktime=yes
 
-# Ensure gnulib nstrftime.c has mktime_z declared/mapped under Clang 18+
+# Ensure gnulib nstrftime.c maps mktime_z -> mktime when time_rz is not linked
 python3 - <<'PY'
-mkfile = open("libgnu/Makefile").read()
 src_path = "../libgnu/nstrftime.c"
 src = open(src_path).read()
-decl = "time_t mktime_z (void *, struct tm *);\n" if "time_rz.lo" in mkfile else "#define mktime_z(tz, tm) mktime(tm)\n"
+decl = "#define mktime_z(tz, tm) mktime(tm)\n"
 if "mktime_z (" in src and decl not in src:
     for anchor in ("#include <time.h>\n", "# include <time.h>\n"):
         if anchor in src:
