@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-OCTAVE_VER="${OCTAVE_VER:-9.4.0}"
+OCTAVE_VER="${OCTAVE_VER:-11.3.0}"
 DEPS_PREFIX="${DEPS_PREFIX:-$HOME/android-octave-deps}"
 DIST_DIR="${DIST_DIR:-$HOME/octave-android-dist}"
 WORK_DIR="/tmp/octave-src"
