@@ -1,0 +1,125 @@
+name: Build Android Octave
+
+on:
+  workflow_dispatch:
+    inputs:
+      octave_version:
+        description: "GNU Octave version"
+        required: false
+        default: "9.4.0"
+
+jobs:
+  build-octave:
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_API: "28"
+      OCTAVE_VER: ${{ github.event.inputs.octave_version || '9.4.0' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space on runner
+        run: |
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /usr/local/share/boost \
+            /usr/local/share/powershell \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/lib/android/sdk/platforms \
+            /usr/local/lib/android/sdk/system-images \
+            /usr/local/lib/android/sdk/extras || true
+          df -h
+
+      - name: Install host build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config cmake ninja-build curl xz-utils bzip2 texinfo gperf flex bison file
+
+      - name: Set up NDK wrappers, android-gfortran & run fast sanity check
+        run: |
+          NDK_TOOLCHAIN="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+          CC_BIN="$NDK_TOOLCHAIN/bin/aarch64-linux-android${ANDROID_API}-clang"
+          CXX_BIN="$NDK_TOOLCHAIN/bin/aarch64-linux-android${ANDROID_API}-clang++"
+          API_LIB="$NDK_TOOLCHAIN/sysroot/usr/lib/aarch64-linux-android/${ANDROID_API}"
+          RT_LIB="$($CC_BIN --print-libgcc-file-name)"
+
+          cat <<EOF > /tmp/octave-android-clang
+          #!/usr/bin/env python3
+          import os, sys
+          args = [a for a in sys.argv[1:] if a != "-lgcc"]
+          extra = ["-mno-outline-atomics"]
+          tail = []
+          if "-c" not in args and "-E" not in args and "-S" not in args:
+              extra.append("-L$API_LIB")
+              tail = ["-Wl,-Bstatic", "-lc++_static", "-lc++abi", "-lunwind", "$RT_LIB", "-Wl,-Bdynamic", "-lm", "-lc", "-ldl"]
+          os.execv("$CC_BIN", ["$CC_BIN", *extra, *args, *tail])
+          EOF
+          cat <<EOF > /tmp/octave-android-clang++
+          #!/usr/bin/env python3
+          import os, sys
+          args = [a for a in sys.argv[1:] if a != "-lgcc"]
+          extra = ["-mno-outline-atomics"]
+          tail = []
+          if "-c" not in args and "-E" not in args and "-S" not in args:
+              extra.append("-L$API_LIB")
+              tail = ["-Wl,-Bstatic", "-lc++_static", "-lc++abi", "-lunwind", "$RT_LIB", "-Wl,-Bdynamic", "-lm", "-lc", "-ldl"]
+          os.execv("$CXX_BIN", ["$CXX_BIN", *extra, *args, *tail])
+          EOF
+          chmod +x /tmp/octave-android-clang /tmp/octave-android-clang++
+
+          curl -fSL --retry 3 "https://github.com/mzakharo/android-gfortran/releases/download/r21e/gcc-arm64-linux-x86_64.tar.bz2" -o /tmp/android-gfortran.tar.bz2
+          mkdir -p "$HOME/android-gfortran"
+          tar -xjf /tmp/android-gfortran.tar.bz2 -C "$HOME/android-gfortran"
+          rm -f /tmp/android-gfortran.tar.bz2
+          FC_BIN="$(find "$HOME/android-gfortran" -type f -name 'aarch64-linux-android-gfortran' | head -n1)"
+          GF_LIB_DIR="$(dirname "$(find "$HOME/android-gfortran" -name 'libgfortran.a' | head -n1)")"
+
+          # Fast 5-second sanity check: C + C++ + Fortran linking for aarch64-linux-android
+          echo 'subroutine f_add(a, b, c); integer a, b, c; c = a + b; end' > /tmp/t_f.f90
+          echo '#include <iostream>
+          extern "C" void f_add_(int*, int*, int*);
+          int main() { int a=2,b=3,c=0; f_add_(&a,&b,&c); std::cout << c << std::endl; return 0; }' > /tmp/t_cpp.cpp
+          "$FC_BIN" -fPIC -c /tmp/t_f.f90 -o /tmp/t_f.o
+          /tmp/octave-android-clang++ -fPIC -c /tmp/t_cpp.cpp -o /tmp/t_cpp.o
+          /tmp/octave-android-clang++ /tmp/t_cpp.o /tmp/t_f.o -L"$GF_LIB_DIR" -lgfortran -o /tmp/t_bin
+          file /tmp/t_bin
+          rm -f /tmp/t_f.f90 /tmp/t_cpp.cpp /tmp/t_f.o /tmp/t_cpp.o /tmp/t_bin
+
+          echo "NDK_TOOLCHAIN=$NDK_TOOLCHAIN" >> $GITHUB_ENV
+          echo "TOOLCHAIN_WRAPPER_CC=/tmp/octave-android-clang" >> $GITHUB_ENV
+          echo "TOOLCHAIN_WRAPPER_CXX=/tmp/octave-android-clang++" >> $GITHUB_ENV
+          echo "FC=$FC_BIN" >> $GITHUB_ENV
+          echo "GFORTRAN_LIBDIR=$GF_LIB_DIR" >> $GITHUB_ENV
+
+      - name: Restore cached Octave dependencies
+        id: cache-deps
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/android-octave-deps
+          key: octave-deps-api28-v1-${{ hashFiles('scripts/build_deps.sh') }}
+
+      - name: Build Octave dependencies
+        if: steps.cache-deps.outputs.cache-hit != 'true'
+        run: bash scripts/build_deps.sh
+
+      - name: Save Octave dependencies cache
+        if: always() && steps.cache-deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/android-octave-deps
+          key: octave-deps-api28-v1-${{ hashFiles('scripts/build_deps.sh') }}
+
+      - name: Build GNU Octave for aarch64-linux-android
+        run: bash scripts/build_octave.sh
+
+      - name: Package Octave Android artifact
+        run: |
+          cd "$HOME/octave-android-dist"
+          tar -czf "$HOME/octave-${OCTAVE_VER}-aarch64-linux-android.tar.gz" .
+          ls -lh "$HOME/octave-${OCTAVE_VER}-aarch64-linux-android.tar.gz"
+
+      - name: Upload Octave Android artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: octave-aarch64-android
+          path: ~/octave-*-aarch64-linux-android.tar.gz
