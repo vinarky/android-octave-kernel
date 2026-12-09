@@ -70,12 +70,12 @@ export LIBS="-lgfortran -ltinfo -lm"
   ac_cv_func_mmap_fixed_mapped=yes \
   gl_cv_func_working_mktime=yes
 
-# Ensure gnulib nstrftime.c has mktime_z declared/mapped under Clang 18+
+# Ensure gnulib nstrftime.c has mktime_z declared/mapped under Clang 18+ (must stay after <config.h>)
 if ! grep -q "mktime_z" libgnu/time.h 2>/dev/null; then
   if grep -q "time_rz.lo" libgnu/Makefile 2>/dev/null; then
-    sed -i '1i #include <time.h>\ntime_t mktime_z(void *, struct tm *);' ../libgnu/nstrftime.c
+    sed -i '/#include <config.h>/a #include <time.h>\ntime_t mktime_z(void *, struct tm *);' ../libgnu/nstrftime.c
   else
-    sed -i '1i #define mktime_z(tz, tm) mktime(tm)' ../libgnu/nstrftime.c
+    sed -i '/#include <config.h>/a #define mktime_z(tz, tm) mktime(tm)' ../libgnu/nstrftime.c
   fi
 fi
 
