@@ -22,7 +22,7 @@ if [ ! -f "$DEPS_PREFIX/.deps_done" ]; then
   if [ ! -f "$DEPS_PREFIX/lib/libz.a" ]; then
     echo "=== Building zlib ==="
     cd "$WORK_DIR"
-    curl -fSL --retry 3 "https://zlib.net/zlib-1.3.1.tar.gz" -o zlib.tar.gz
+    curl -fSL --retry 3 "https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz" -o zlib.tar.gz
     tar -xzf zlib.tar.gz && cd zlib-1.3.1
     CFLAGS="$COMMON_CFLAGS" CHOST="$HOST" ./configure --prefix="$DEPS_PREFIX" --static
     make -j"$NPROC" && make install
