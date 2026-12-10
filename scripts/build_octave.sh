@@ -126,6 +126,7 @@ find "$DIST_DIR" -type f \( -name "*.so*" -o -path "*/bin/*" \) -exec "$STRIP" -
 file "$DIST_DIR/usr/bin/octave-cli"*
 readelf -h "$DIST_DIR/usr/bin/octave-cli-${OCTAVE_VER}" | grep -E "Machine|Class" || true
 
+
 # Cleanup PKG_ADD libpcre2 dynamic symbol references
 find "$DIST_DIR" -type f -name "PKG_ADD" -exec sed -i '/libpcre2/d' {} + 2>/dev/null || true
 
