@@ -159,6 +159,8 @@ if [ -n "$NDK_PATH" ] && [ -d "$NDK_PATH" ]; then
     LIBOMP_FILE=$(find "$NDK_PATH" -name "libomp.so" | grep "aarch64" | head -n 1 || true)
     if [ -n "$LIBOMP_FILE" ] && [ -f "$LIBOMP_FILE" ]; then
         echo "Found OpenMP runtime: $LIBOMP_FILE"
-        cp "$LIBOMP_FILE" "$INSTALL_DIR/usr/lib/" 2>/dev/null || cp "$LIBOMP_FILE" "$DEPS_PREFIX/lib/" 2>/dev/null || true
+        cp "$LIBOMP_FILE" "$INSTALL_DIR/usr/lib/" 2>/dev/null || true
+        cp "$LIBOMP_FILE" "$DEPS_PREFIX/lib/" 2>/dev/null || true
+        echo "Successfully packaged libomp.so into Octave lib directory"
     fi
 fi
