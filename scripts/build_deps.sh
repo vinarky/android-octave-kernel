@@ -1,129 +1,136 @@
 #!/usr/bin/env bash
-set -e
+set -euo pipefail
 
-# ==============================================================================
-# GNU Octave Dependencies & OpenMP Packaging Script for Android ARM64
-# Repository: https://github.com/vinarky/android-octave-kernel
-# ==============================================================================
+DEPS_PREFIX="${DEPS_PREFIX:-$HOME/android-octave-deps}"
+WORK_DIR="/tmp/octave-deps-build"
+mkdir -p "$DEPS_PREFIX/lib" "$DEPS_PREFIX/include" "$WORK_DIR"
 
-WORKSPACE="${WORKSPACE:-$(pwd)}"
-DEPS_PREFIX="${DEPS_PREFIX:-$WORKSPACE/deps_prefix}"
-BUILD_DIR="$WORKSPACE/build_deps"
+NPROC="$(nproc)"
+HOST="aarch64-linux-android"
+COMMON_CFLAGS="-O2 -fPIC -mno-outline-atomics -I$DEPS_PREFIX/include"
+COMMON_LDFLAGS="-L$DEPS_PREFIX/lib"
 
-mkdir -p "$DEPS_PREFIX/include" "$DEPS_PREFIX/lib" "$BUILD_DIR"
-cd "$BUILD_DIR"
+export CC="$TOOLCHAIN_WRAPPER_CC"
+export CXX="$TOOLCHAIN_WRAPPER_CXX"
+export AR="$NDK_TOOLCHAIN/bin/llvm-ar"
+export RANLIB="$NDK_TOOLCHAIN/bin/llvm-ranlib"
+export STRIP="$NDK_TOOLCHAIN/bin/llvm-strip"
+export PKG_CONFIG_PATH="$DEPS_PREFIX/lib/pkgconfig"
 
-CC_CMD="${TOOLCHAIN_WRAPPER_CC:-aarch64-linux-android-clang}"
-AR_CMD="${AR:-llvm-ar}"
-RANLIB_CMD="${RANLIB:-llvm-ranlib}"
+if [ ! -f "$DEPS_PREFIX/.deps_done" ]; then
+  # 1. zlib
+  if [ ! -f "$DEPS_PREFIX/lib/libz.a" ]; then
+    echo "=== Building zlib ==="
+    cd "$WORK_DIR"
+    curl -fSL --retry 3 "https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz" -o zlib.tar.gz
+    tar -xzf zlib.tar.gz && cd zlib-1.3.1
+    CFLAGS="$COMMON_CFLAGS" CHOST="$HOST" ./configure --prefix="$DEPS_PREFIX" --static
+    make -j"$NPROC" && make install
+  fi
 
-echo "=================================================="
-echo "Building Dependencies for GNU Octave..."
-echo "=================================================="
+  # 2. bzip2
+  if [ ! -f "$DEPS_PREFIX/lib/libbz2.a" ]; then
+    echo "=== Building bzip2 ==="
+    cd "$WORK_DIR"
+    curl -fSL --retry 3 "https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz" -o bzip2.tar.gz
+    tar -xzf bzip2.tar.gz && cd bzip2-1.0.8
+    make -j"$NPROC" CC="$CC" AR="$AR" RANLIB="$RANLIB" CFLAGS="$COMMON_CFLAGS -D_FILE_OFFSET_BITS=64" libbz2.a
+    cp -f bzlib.h "$DEPS_PREFIX/include/"
+    cp -f libbz2.a "$DEPS_PREFIX/lib/"
+  fi
 
-# 1. zlib 1.3.1 (from GitHub Release mirror)
-if [ ! -f "$DEPS_PREFIX/lib/libz.a" ]; then
-    echo "Building zlib..."
-    curl -sSLf "https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz" -o zlib.tar.gz
-    tar -xf zlib.tar.gz && cd zlib-1.3.1
-    CC="$CC_CMD" ./configure --prefix="$DEPS_PREFIX" --static
-    make -j"$(nproc)" install
-    cd ..
-fi
+  # 3. pcre2
+  if [ ! -f "$DEPS_PREFIX/lib/libpcre2-8.a" ]; then
+    echo "=== Building pcre2 ==="
+    cd "$WORK_DIR"
+    curl -fSL --retry 3 "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.44/pcre2-10.44.tar.gz" -o pcre2.tar.gz
+    tar -xzf pcre2.tar.gz && cd pcre2-10.44
+    ./configure --host="$HOST" --prefix="$DEPS_PREFIX" --disable-shared --enable-static \
+      --enable-pcre2-8 --enable-jit CFLAGS="$COMMON_CFLAGS" LDFLAGS="$COMMON_LDFLAGS"
+    make -j"$NPROC" && make install
+  fi
 
-# 2. bzip2 1.0.8
-if [ ! -f "$DEPS_PREFIX/lib/libbz2.a" ]; then
-    echo "Building bzip2..."
-    curl -sSLf "https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz" -o bzip2.tar.gz
-    tar -xf bzip2.tar.gz && cd bzip2-1.0.8
-    make -j"$(nproc)" CC="$CC_CMD" AR="$AR_CMD" RANLIB="$RANLIB_CMD" libbz2.a
-    cp libbz2.a "$DEPS_PREFIX/lib/"
-    cp bzlib.h "$DEPS_PREFIX/include/"
-    cd ..
-fi
-
-# 3. pcre2 10.44
-if [ ! -f "$DEPS_PREFIX/lib/libpcre2-8.a" ]; then
-    echo "Building pcre2..."
-    curl -sSLf "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.44/pcre2-10.44.tar.gz" -o pcre2.tar.gz
-    tar -xf pcre2.tar.gz && cd pcre2-10.44
-    ./configure --host=aarch64-linux-android --prefix="$DEPS_PREFIX" --enable-static --disable-shared
-    make -j"$(nproc)" install
-    cd ..
-fi
-
-# 4. ncurses 6.5
-if [ ! -f "$DEPS_PREFIX/lib/libncurses.a" ]; then
-    echo "Building ncurses..."
-    curl -sSLf "https://ftpmirror.gnu.org/ncurses/ncurses-6.5.tar.gz" -o ncurses.tar.gz
-    tar -xf ncurses.tar.gz && cd ncurses-6.5
-    ./configure --host=aarch64-linux-android --prefix="$DEPS_PREFIX" --enable-static --disable-shared --with-termlib --enable-widec
-    make -j"$(nproc)" install.libs install.includes
+  # 4. ncurses (needed by readline)
+  if [ ! -f "$DEPS_PREFIX/lib/libncurses.a" ]; then
+    echo "=== Building ncurses ==="
+    cd "$WORK_DIR"
+    curl -fSL --retry 3 "https://ftp.gnu.org/gnu/ncurses/ncurses-6.5.tar.gz" -o ncurses.tar.gz
+    tar -xzf ncurses.tar.gz && cd ncurses-6.5
+    ./configure --host="$HOST" --prefix="$DEPS_PREFIX" --without-shared --with-normal \
+      --without-debug --without-ada --without-cxx-binding --without-tests --without-progs \
+      --enable-widec --with-termlib CFLAGS="$COMMON_CFLAGS" LDFLAGS="$COMMON_LDFLAGS"
+    make -j"$NPROC" && make install.libs install.includes
     ln -sf libncursesw.a "$DEPS_PREFIX/lib/libncurses.a" || true
     ln -sf libtinfow.a "$DEPS_PREFIX/lib/libtinfo.a" || true
-    cd ..
-fi
+  fi
 
-# 5. readline 8.2
-if [ ! -f "$DEPS_PREFIX/lib/libreadline.a" ]; then
-    echo "Building readline..."
-    curl -sSLf "https://ftpmirror.gnu.org/readline/readline-8.2.tar.gz" -o readline.tar.gz
-    tar -xf readline.tar.gz && cd readline-8.2
-    ./configure --host=aarch64-linux-android --prefix="$DEPS_PREFIX" --enable-static --disable-shared
-    make -j"$(nproc)" SHLIB_LIBS="-ltinfo" && make install
-    cd ..
-fi
+  # 5. readline
+  if [ ! -f "$DEPS_PREFIX/lib/libreadline.a" ]; then
+    echo "=== Building readline ==="
+    cd "$WORK_DIR"
+    curl -fSL --retry 3 "https://ftp.gnu.org/gnu/readline/readline-8.2.tar.gz" -o readline.tar.gz
+    tar -xzf readline.tar.gz && cd readline-8.2
+    ./configure --host="$HOST" --prefix="$DEPS_PREFIX" --disable-shared --enable-static \
+      bash_cv_wcwidth_broken=no CFLAGS="$COMMON_CFLAGS" LDFLAGS="$COMMON_LDFLAGS"
+    make -j"$NPROC" SHLIB_LIBS="-ltinfo" && make install
+  fi
 
-# 6. FFTW3 3.3.10 (Double & Float precision)
-if [ ! -f "$DEPS_PREFIX/lib/libfftw3.a" ]; then
-    echo "Building FFTW3..."
-    curl -sSLf "https://www.fftw.org/fftw-3.3.10.tar.gz" -o fftw.tar.gz
-    tar -xf fftw.tar.gz && cd fftw-3.3.10
-    ./configure --host=aarch64-linux-android --prefix="$DEPS_PREFIX" --enable-static --disable-shared --enable-neon
-    make -j"$(nproc)" install
+  # 6. FFTW3 (double + single)
+  if [ ! -f "$DEPS_PREFIX/lib/libfftw3.a" ]; then
+    echo "=== Building fftw3 (double & float) ==="
+    cd "$WORK_DIR"
+    curl -fSL --retry 3 "https://www.fftw.org/fftw-3.3.10.tar.gz" -o fftw.tar.gz
+    tar -xzf fftw.tar.gz && cd fftw-3.3.10
+    ./configure --host="$HOST" --prefix="$DEPS_PREFIX" --disable-shared --enable-static \
+      --enable-neon CFLAGS="$COMMON_CFLAGS" LDFLAGS="$COMMON_LDFLAGS"
+    make -j"$NPROC" && make install
     make distclean
-    ./configure --host=aarch64-linux-android --prefix="$DEPS_PREFIX" --enable-static --disable-shared --enable-float --enable-neon
-    make -j"$(nproc)" install
-    cd ..
+    ./configure --host="$HOST" --prefix="$DEPS_PREFIX" --disable-shared --enable-static \
+      --enable-float --enable-neon CFLAGS="$COMMON_CFLAGS" LDFLAGS="$COMMON_LDFLAGS"
+    make -j"$NPROC" && make install
+  fi
+
+  # 7. OpenBLAS (static with -fPIC, sequential libs + netlib + install)
+  if [ ! -f "$DEPS_PREFIX/lib/libopenblas.a" ]; then
+    echo "=== Building OpenBLAS ==="
+    cd "$WORK_DIR"
+    curl -fSL --retry 3 "https://github.com/OpenMathLib/OpenBLAS/releases/download/v0.3.29/OpenBLAS-0.3.29.tar.gz" -o openblas.tar.gz
+    tar -xzf openblas.tar.gz && cd OpenBLAS-0.3.29
+    OB_ARGS=(
+      TARGET=ARMV8
+      HOSTCC=gcc
+      CC="$CC"
+      FC="$FC"
+      AR="$AR"
+      RANLIB="$RANLIB"
+      NO_SHARED=1
+      NO_CBLAS=0
+      NO_LAPACK=0
+      USE_THREAD=1
+      NUM_THREADS=8
+      CFLAGS="$COMMON_CFLAGS"
+      FFLAGS="-O2 -fPIC"
+      EXTRALIB="-L$GFORTRAN_LIBDIR -lgfortran -lm"
+      PREFIX="$DEPS_PREFIX"
+    )
+    make -j"$NPROC" "${OB_ARGS[@]}" libs
+    make -j1 "${OB_ARGS[@]}" netlib
+    make -j1 "${OB_ARGS[@]}" install
+  fi
+
+  # 8. GLPK
+  if [ ! -f "$DEPS_PREFIX/lib/libglpk.a" ]; then
+    echo "=== Building GLPK ==="
+    cd "$WORK_DIR"
+    curl -fSL --retry 3 "https://ftp.gnu.org/gnu/glpk/glpk-5.0.tar.gz" -o glpk.tar.gz
+    tar -xzf glpk.tar.gz && cd glpk-5.0
+    ./configure --host="$HOST" --prefix="$DEPS_PREFIX" --disable-shared --enable-static \
+      CFLAGS="$COMMON_CFLAGS" LDFLAGS="$COMMON_LDFLAGS"
+    make -j"$NPROC" && make install
+  fi
+
+  touch "$DEPS_PREFIX/.deps_done"
 fi
 
-# 7. OpenBLAS 0.3.29
-if [ ! -f "$DEPS_PREFIX/lib/libopenblas.a" ]; then
-    echo "Building OpenBLAS..."
-    curl -sSLf "https://github.com/OpenMathLib/OpenBLAS/archive/refs/tags/v0.3.29.tar.gz" -o openblas.tar.gz
-    tar -xf openblas.tar.gz && cd OpenBLAS-0.3.29
-    make -j"$(nproc)" TARGET=ARMV8 CC="$CC_CMD" FC="${FC:-aarch64-linux-android-gfortran}" HOSTCC=gcc USE_THREAD=1 NUM_THREADS=8 NO_SHARED=1
-    make PREFIX="$DEPS_PREFIX" NO_SHARED=1 install
-    cd ..
-fi
-
-# 8. GLPK 5.0
-if [ ! -f "$DEPS_PREFIX/lib/libglpk.a" ]; then
-    echo "Building GLPK..."
-    curl -sSLf "https://ftpmirror.gnu.org/glpk/glpk-5.0.tar.gz" -o glpk.tar.gz
-    tar -xf glpk.tar.gz && cd glpk-5.0
-    ./configure --host=aarch64-linux-android --prefix="$DEPS_PREFIX" --enable-static --disable-shared
-    make -j"$(nproc)" install
-    cd ..
-fi
-
-echo "=================================================="
-echo "Packaging OpenMP Runtime (libomp.so) from NDK..."
-echo "=================================================="
-
-# Locate libomp.so inside Android NDK toolchain and copy to $DEPS_PREFIX/lib/
-NDK_PATH="${ANDROID_NDK_HOME:-$ANDROID_NDK_ROOT}"
-if [ -n "$NDK_PATH" ] && [ -d "$NDK_PATH" ]; then
-    LIBOMP_FILE=$(find "$NDK_PATH" -name "libomp.so" | grep "aarch64" | head -n 1 || true)
-    if [ -n "$LIBOMP_FILE" ] && [ -f "$LIBOMP_FILE" ]; then
-        echo "Found OpenMP runtime: $LIBOMP_FILE"
-        cp "$LIBOMP_FILE" "$DEPS_PREFIX/lib/"
-        echo "Successfully packaged libomp.so into $DEPS_PREFIX/lib/"
-    else
-        echo "WARNING: Could not locate libomp.so for aarch64 in NDK at $NDK_PATH"
-    fi
-else
-    echo "WARNING: ANDROID_NDK_HOME not set. Skipping automated libomp.so copy."
-fi
-
-echo "Dependencies build and packaging completed successfully!"
+echo "=== Dependencies ready ==="
+ls -lh "$DEPS_PREFIX/lib/"
