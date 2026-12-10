@@ -85,6 +85,7 @@ else:
 PY
 
 ../configure \
+  --disable-rpath \
   --host=aarch64-linux-android \
   --prefix=/usr \
   --enable-shared \
