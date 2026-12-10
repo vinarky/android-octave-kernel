@@ -13,6 +13,8 @@ BUILD_DIR="$WORKSPACE/build_deps"
 mkdir -p "$DEPS_PREFIX/include" "$DEPS_PREFIX/lib" "$BUILD_DIR"
 cd "$BUILD_DIR"
 
+CC_CMD="${TOOLCHAIN_WRAPPER_CC:-aarch64-linux-android-clang}"
+
 echo "=================================================="
 echo "Building Dependencies for GNU Octave..."
 echo "=================================================="
@@ -22,7 +24,7 @@ if [ ! -f "$DEPS_PREFIX/lib/libz.a" ]; then
     echo "Building zlib..."
     curl -sSLf "https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz" -o zlib.tar.gz
     tar -xf zlib.tar.gz && cd zlib-1.3.1
-    CC=aarch64-linux-android-clang ./configure --prefix="$DEPS_PREFIX" --static
+    CC="$CC_CMD" ./configure --prefix="$DEPS_PREFIX" --static
     make -j"$(nproc)" install
     cd ..
 fi
@@ -32,7 +34,7 @@ if [ ! -f "$DEPS_PREFIX/lib/libbz2.a" ]; then
     echo "Building bzip2..."
     curl -sSLf "https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz" -o bzip2.tar.gz
     tar -xf bzip2.tar.gz && cd bzip2-1.0.8
-    make -j"$(nproc)" CC=aarch64-linux-android-clang AR=llvm-ar RANLIB=llvm-ranlib libbz2.a
+    make -j"$(nproc)" CC="$CC_CMD" AR=llvm-ar RANLIB=llvm-ranlib libbz2.a
     cp libbz2.a "$DEPS_PREFIX/lib/"
     cp bzlib.h "$DEPS_PREFIX/include/"
     cd ..
@@ -88,7 +90,7 @@ if [ ! -f "$DEPS_PREFIX/lib/libopenblas.a" ]; then
     echo "Building OpenBLAS..."
     curl -sSLf "https://github.com/OpenMathLib/OpenBLAS/archive/refs/tags/v0.3.29.tar.gz" -o openblas.tar.gz
     tar -xf openblas.tar.gz && cd OpenBLAS-0.3.29
-    make -j"$(nproc)" TARGET=ARMV8 CC=aarch64-linux-android-clang FC=aarch64-linux-android-gfortran HOSTCC=gcc USE_THREAD=1 NUM_THREADS=8 NO_SHARED=1
+    make -j"$(nproc)" TARGET=ARMV8 CC="$CC_CMD" FC="${FC:-aarch64-linux-android-gfortran}" HOSTCC=gcc USE_THREAD=1 NUM_THREADS=8 NO_SHARED=1
     make PREFIX="$DEPS_PREFIX" NO_SHARED=1 install
     cd ..
 fi
