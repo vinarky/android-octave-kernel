@@ -11,7 +11,7 @@ mkdir -p "$WORK_DIR" "$DIST_DIR"
 cd "$WORK_DIR"
 
 if [ ! -d "octave-${OCTAVE_VER}" ]; then
-  curl -fSL --retry 3 "https://ftpmirror.gnu.org/octave/octave-${OCTAVE_VER}.tar.xz" -o octave.tar.xz
+  curl -fSLk --retry 3 "https://ftp.gnu.org/gnu/octave/octave-${OCTAVE_VER}.tar.xz" -o octave.tar.xz
   tar -xf octave.tar.xz
   rm -f octave.tar.xz
 fi
