@@ -148,3 +148,17 @@ if [ -n "$pkg_add_file" ] && [ -f "$pkg_add_file" ]; then
 fi
 
 echo "GNU Octave ${OCTAVE_VER} cross-compilation completed successfully!"
+
+
+
+echo "=================================================="
+echo "Packaging OpenMP Runtime (libomp.so) from NDK..."
+echo "=================================================="
+NDK_PATH="${ANDROID_NDK_HOME:-$ANDROID_NDK_ROOT}"
+if [ -n "$NDK_PATH" ] && [ -d "$NDK_PATH" ]; then
+    LIBOMP_FILE=$(find "$NDK_PATH" -name "libomp.so" | grep "aarch64" | head -n 1 || true)
+    if [ -n "$LIBOMP_FILE" ] && [ -f "$LIBOMP_FILE" ]; then
+        echo "Found OpenMP runtime: $LIBOMP_FILE"
+        cp "$LIBOMP_FILE" "$INSTALL_DIR/usr/lib/" 2>/dev/null || cp "$LIBOMP_FILE" "$DEPS_PREFIX/lib/" 2>/dev/null || true
+    fi
+fi
