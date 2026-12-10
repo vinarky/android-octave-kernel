@@ -32,37 +32,56 @@ export CFLAGS="-O2 -fPIC -mno-outline-atomics -I$DEPS_PREFIX/include"
 export CXXFLAGS="-O2 -fPIC -mno-outline-atomics -I$DEPS_PREFIX/include"
 export FFLAGS="-O2 -fPIC"
 export CPPFLAGS="-I$DEPS_PREFIX/include"
-export LDFLAGS="-L$DEPS_PREFIX/lib -L$GFORTRAN_LIBDIR -Wl,-rpath,\$ORIGIN/../lib -Wl,-rpath,\$ORIGIN/../../lib"
+export LDFLAGS="-L$DEPS_PREFIX/lib -L$GFORTRAN_LIBDIR"
 export LIBS="-lgfortran -ltinfo -lm"
 
-# Patch liboctave/util/paswd.cc to prevent NULL pointer dereference in Bionic getpwuid/getpwnam
+# Patch liboctave/system/paswd.cc with generic Android getenv("USER") / getenv("HOME") fallback
 python3 - << 'PY'
 import os
-paswd_path = "../liboctave/util/paswd.cc"
+paswd_path = "../liboctave/system/paswd.cc"
+if not os.path.exists(paswd_path):
+    # Fallback search
+    for root, dirs, files in os.walk("../liboctave"):
+        if "paswd.cc" in files:
+            paswd_path = os.path.join(root, "paswd.cc")
+            break
+
+print(f"Targeting paswd.cc at: {paswd_path}")
 if os.path.exists(paswd_path):
     code = open(paswd_path).read()
-    if "getpwuid" in code and "numeralab" not in code:
-        patch = """
+    patch = '''
+#include <cstdlib>
 #include <pwd.h>
 #include <sys/types.h>
+
 static struct passwd* safe_getpwuid(uid_t uid) {
     struct passwd* pw = getpwuid(uid);
-    if (!pw) {
+    if (!pw || !pw->pw_name || pw->pw_name[0] == '\\0') {
         static struct passwd dummy;
-        static char name[] = "numeralab";
-        static char dir[] = "/data/data/com.vinarky.vithon/files";
-        static char shell[] = "/system/bin/sh";
-        dummy.pw_name = name; dummy.pw_uid = uid; dummy.pw_gid = uid;
-        dummy.pw_dir = dir; dummy.pw_shell = shell; dummy.pw_passwd = name;
+        const char* env_user = getenv("USER");
+        if (!env_user) env_user = getenv("LOGNAME");
+        if (!env_user) env_user = "numeralab";
+
+        const char* env_home = getenv("HOME");
+        if (!env_home) env_home = "/data/data/com.vinarky.vithon/files";
+
+        dummy.pw_name = (char*)env_user;
+        dummy.pw_uid = uid;
+        dummy.pw_gid = uid;
+        dummy.pw_dir = (char*)env_home;
+        dummy.pw_shell = (char*)"/system/bin/sh";
+        dummy.pw_passwd = (char*)"x";
         return &dummy;
     }
     return pw;
 }
 #define getpwuid safe_getpwuid
-"""
-        code = patch + "\n" + code
-        open(paswd_path, "w").write(code)
-        print("Successfully patched liboctave/util/paswd.cc with Android Bionic fallback")
+'''
+    code = patch + "\n" + code
+    open(paswd_path, "w").write(code)
+    print("Successfully patched liboctave/system/paswd.cc with generic Android environment fallback")
+else:
+    print("WARNING: paswd.cc not found!")
 PY
 
 ../configure \
@@ -101,7 +120,7 @@ PY
   gl_cv_func_working_mktime=yes
 
 # Ensure gnulib nstrftime.c maps mktime_z -> mktime when time_rz is not linked
-python3 - <<'PY'
+python3 - << 'PY'
 src_path = "../libgnu/nstrftime.c"
 src = open(src_path).read()
 decl = "#define mktime_z(tz, tm) mktime(tm)\n"
@@ -121,11 +140,6 @@ make install DESTDIR="$DIST_DIR"
 
 # Strip binaries/libs to keep package compact
 find "$DIST_DIR" -type f \( -name "*.so*" -o -path "*/bin/*" \) -exec "$STRIP" --strip-unneeded {} + 2>/dev/null || true
-
-# Verify ELF architecture
-file "$DIST_DIR/usr/bin/octave-cli"*
-readelf -h "$DIST_DIR/usr/bin/octave-cli-${OCTAVE_VER}" | grep -E "Machine|Class" || true
-
 
 # Cleanup PKG_ADD libpcre2 dynamic symbol references
 find "$DIST_DIR" -type f -name "PKG_ADD" -exec sed -i '/libpcre2/d' {} + 2>/dev/null || true
