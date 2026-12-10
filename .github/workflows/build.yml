@@ -18,17 +18,25 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Set up Android NDK r27b
-        uses: nsetup/setup-android-ndk@v1
-        with:
-          ndk-version: r27b
-
-      - name: Set up Environment Variables & Toolchain PATH
+      - name: Locate & Set up Android NDK
         run: |
-          echo "ANDROID_NDK_HOME=$ANDROID_NDK_ROOT" >> $GITHUB_ENV
-          TOOLCHAIN_BIN="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          NDK_PATH=""
+          if [ -n "$ANDROID_NDK_LATEST_HOME" ] && [ -d "$ANDROID_NDK_LATEST_HOME" ]; then
+            NDK_PATH="$ANDROID_NDK_LATEST_HOME"
+          elif [ -n "$ANDROID_NDK_HOME" ] && [ -d "$ANDROID_NDK_HOME" ]; then
+            NDK_PATH="$ANDROID_NDK_HOME"
+          elif [ -d "$ANDROID_SDK_ROOT/ndk" ]; then
+            NDK_PATH=$(find "$ANDROID_SDK_ROOT/ndk" -maxdepth 1 -mindepth 1 | sort -V | tail -n 1)
+          fi
+          echo "Using Android NDK at: $NDK_PATH"
+          echo "ANDROID_NDK_HOME=$NDK_PATH" >> $GITHUB_ENV
+          echo "ANDROID_NDK_ROOT=$NDK_PATH" >> $GITHUB_ENV
+          TOOLCHAIN_BIN="$NDK_PATH/toolchains/llvm/prebuilt/linux-x86_64/bin"
           echo "$TOOLCHAIN_BIN" >> $GITHUB_PATH
           echo "GFORTRAN_LIBDIR=$TOOLCHAIN_BIN" >> $GITHUB_ENV
+          echo "TOOLCHAIN_WRAPPER_CC=$TOOLCHAIN_BIN/aarch64-linux-android29-clang" >> $GITHUB_ENV
+          echo "TOOLCHAIN_WRAPPER_CXX=$TOOLCHAIN_BIN/aarch64-linux-android29-clang++" >> $GITHUB_ENV
+          echo "FC=$TOOLCHAIN_BIN/aarch64-linux-android-gfortran" >> $GITHUB_ENV
 
       - name: Build Octave Dependencies & OpenMP
         run: |
