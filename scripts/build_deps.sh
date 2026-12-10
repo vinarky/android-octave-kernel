@@ -14,6 +14,8 @@ mkdir -p "$DEPS_PREFIX/include" "$DEPS_PREFIX/lib" "$BUILD_DIR"
 cd "$BUILD_DIR"
 
 CC_CMD="${TOOLCHAIN_WRAPPER_CC:-aarch64-linux-android-clang}"
+AR_CMD="${AR:-llvm-ar}"
+RANLIB_CMD="${RANLIB:-llvm-ranlib}"
 
 echo "=================================================="
 echo "Building Dependencies for GNU Octave..."
@@ -34,7 +36,7 @@ if [ ! -f "$DEPS_PREFIX/lib/libbz2.a" ]; then
     echo "Building bzip2..."
     curl -sSLf "https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz" -o bzip2.tar.gz
     tar -xf bzip2.tar.gz && cd bzip2-1.0.8
-    make -j"$(nproc)" CC="$CC_CMD" AR=llvm-ar RANLIB=llvm-ranlib libbz2.a
+    make -j"$(nproc)" CC="$CC_CMD" AR="$AR_CMD" RANLIB="$RANLIB_CMD" libbz2.a
     cp libbz2.a "$DEPS_PREFIX/lib/"
     cp bzlib.h "$DEPS_PREFIX/include/"
     cd ..
