@@ -19,12 +19,11 @@ fi
 cd "octave-${OCTAVE_VER}"
 mkdir -p build && cd build
 
-# Permanently exclude headless-incompatible GUI/graphics modules from module-files
+# Exclude FLTK GUI modules but keep __init_gnuplot__ for headless plotting
 if [ -f "../libinterp/dldfcn/module-files" ]; then
-    sed -i '/__init_gnuplot__/d' ../libinterp/dldfcn/module-files || true
     sed -i '/__init_fltk__/d' ../libinterp/dldfcn/module-files || true
     sed -i '/__fltk_uigetfile__/d' ../libinterp/dldfcn/module-files || true
-    echo "Successfully excluded GUI modules from module-files"
+    echo "Successfully enabled __init_gnuplot__ and excluded FLTK GUI modules"
 fi
 
 
