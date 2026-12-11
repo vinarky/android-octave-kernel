@@ -147,6 +147,35 @@ PY
 make -j"$NPROC"
 make install DESTDIR="$DIST_DIR"
 
+
+echo "=================================================="
+echo "Building Gnuplot 6.0.0 Engine for Android..."
+echo "=================================================="
+curl -fSLk --retry 3 "https://downloads.sourceforge.net/project/gnuplot/gnuplot/6.0.0/gnuplot-6.0.0.tar.gz" -o gnuplot.tar.gz
+tar -xf gnuplot.tar.gz && cd gnuplot-6.0.0
+./configure     --host=aarch64-linux-android     --prefix=/usr     --disable-rpath     --without-x     --without-qt     --with-png     --with-readline="$DEPS_PREFIX"     --with-zlib="$DEPS_PREFIX"     CPPFLAGS="-I$DEPS_PREFIX/include"     LDFLAGS="-L$DEPS_PREFIX/lib"
+make -j"$NPROC" && make install DESTDIR="$DIST_DIR"
+cd .. && rm -rf gnuplot*
+
+# Convert PKG_ADD relative paths to absolute Android paths
+find "$DIST_DIR" -type f -name "PKG_ADD" -exec python3 -c '
+import sys
+p = sys.argv[1]
+oct_dir = "/data/data/com.vinarky.vithon/files/toolchains/usr/lib/octave/11.3.0/oct/aarch64-unknown-linux-android"
+lines = open(p).readlines()
+new_lines = []
+for line in lines:
+    if "", "" in line and not "/data/data/" in line:
+        parts = line.split("", "")
+        if len(parts) == 2:
+            fn = parts[1].rstrip("");
+")
+            line = f"{parts[0]}", "{oct_dir}/{fn}");
+"
+    new_lines.append(line)
+open(p, "w").writelines(new_lines)
+' {} \;
+
 # Strip binaries/libs to keep package compact
 find "$DIST_DIR" -type f \( -name "*.so*" -o -path "*/bin/*" \) -exec "$STRIP" --strip-unneeded {} + 2>/dev/null || true
 
