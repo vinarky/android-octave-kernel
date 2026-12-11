@@ -134,3 +134,16 @@ fi
 
 echo "=== Dependencies ready ==="
 ls -lh "$DEPS_PREFIX/lib/"
+
+
+# Build libpng for Gnuplot PNG image driver support
+echo "=================================================="
+echo "Building libpng 1.6.43..."
+echo "=================================================="
+if [ ! -f "$DEPS_PREFIX/lib/libpng16.so" ]; then
+    curl -fSLk --retry 3 "https://downloads.sourceforge.net/project/libpng/libpng16/1.6.43/libpng-1.6.43.tar.gz" -o libpng.tar.gz
+    tar -xf libpng.tar.gz && cd libpng-1.6.43
+    ./configure         --host=aarch64-linux-android         --prefix="$DEPS_PREFIX"         --enable-shared         --disable-static         CPPFLAGS="-I$DEPS_PREFIX/include"         LDFLAGS="-L$DEPS_PREFIX/lib"
+    make -j"$NPROC" && make install
+    cd .. && rm -rf libpng*
+fi
