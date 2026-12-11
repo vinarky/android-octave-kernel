@@ -26,7 +26,6 @@ if [ -f "../libinterp/dldfcn/module-files" ]; then
     echo "Successfully enabled __init_gnuplot__ and excluded FLTK GUI modules"
 fi
 
-
 export CC="$TOOLCHAIN_WRAPPER_CC"
 export CXX="$TOOLCHAIN_WRAPPER_CXX"
 export F77="$FC"
@@ -48,7 +47,6 @@ python3 - << 'PY'
 import os
 paswd_path = "../liboctave/system/paswd.cc"
 if not os.path.exists(paswd_path):
-    # Fallback search
     for root, dirs, files in os.walk("../liboctave"):
         if "paswd.cc" in files:
             paswd_path = os.path.join(root, "paswd.cc")
@@ -64,7 +62,7 @@ if os.path.exists(paswd_path):
 
 static struct passwd* safe_getpwuid(uid_t uid) {
     struct passwd* pw = getpwuid(uid);
-    if (!pw || !pw->pw_name || pw->pw_name[0] == '\\0') {
+    if (!pw || !pw->pw_name || pw->pw_name[0] == '\0') {
         static struct passwd dummy;
         const char* env_user = getenv("USER");
         if (!env_user) env_user = getenv("LOGNAME");
@@ -147,31 +145,36 @@ PY
 make -j"$NPROC"
 make install DESTDIR="$DIST_DIR"
 
-
 echo "=================================================="
 echo "Building Gnuplot 6.0.0 Engine for Android..."
 echo "=================================================="
 curl -fSLk --retry 3 "https://downloads.sourceforge.net/project/gnuplot/gnuplot/6.0.0/gnuplot-6.0.0.tar.gz" -o gnuplot.tar.gz
 tar -xf gnuplot.tar.gz && cd gnuplot-6.0.0
-./configure     --host=aarch64-linux-android     --prefix=/usr     --disable-rpath     --without-x     --without-qt     --with-png     --with-readline="$DEPS_PREFIX"     --with-zlib="$DEPS_PREFIX"     CPPFLAGS="-I$DEPS_PREFIX/include"     LDFLAGS="-L$DEPS_PREFIX/lib"
+./configure \
+    --host=aarch64-linux-android \
+    --prefix=/usr \
+    --without-x \
+    --without-qt \
+    --with-readline="$DEPS_PREFIX" \
+    CPPFLAGS="-I$DEPS_PREFIX/include" \
+    LDFLAGS="-L$DEPS_PREFIX/lib -L$GFORTRAN_LIBDIR" \
+    LIBS="-lgfortran -ltinfo -lm"
 make -j"$NPROC" && make install DESTDIR="$DIST_DIR"
 cd .. && rm -rf gnuplot*
 
 # Convert PKG_ADD relative paths to absolute Android paths
 find "$DIST_DIR" -type f -name "PKG_ADD" -exec python3 -c '
-import sys
+import sys, os
 p = sys.argv[1]
 oct_dir = "/data/data/com.vinarky.vithon/files/toolchains/usr/lib/octave/11.3.0/oct/aarch64-unknown-linux-android"
 lines = open(p).readlines()
 new_lines = []
 for line in lines:
-    if "", "" in line and not "/data/data/" in line:
-        parts = line.split("", "")
+    if "\", \"" in line and not "/data/data/" in line:
+        parts = line.split("\", \"")
         if len(parts) == 2:
-            fn = parts[1].rstrip("");
-")
-            line = f"{parts[0]}", "{oct_dir}/{fn}");
-"
+            fn = parts[1].rstrip("\");\n")
+            line = f"{parts[0]}\", \"{oct_dir}/{fn}\");\n"
     new_lines.append(line)
 open(p, "w").writelines(new_lines)
 ' {} \;
