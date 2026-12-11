@@ -1,0 +1,17 @@
+name: Build Android Octave (Headless Graphics)
+
+on:
+  workflow_dispatch:
+    inputs:
+      octave_version:
+        description: "GNU Octave version"
+        required: false
+        default: "11.3.0"
+        type: string
+
+jobs:
+  build:
+    uses: ./.github/workflows/build-octave.yml
+    with:
+      octave_version: ${{ inputs.octave_version }}
+      graphics_exports: true

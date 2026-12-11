@@ -7,13 +7,32 @@ on:
         description: "GNU Octave version"
         required: false
         default: "11.3.0"
+        type: string
+      graphics_exports:
+        description: "Build headless PNG/JPEG/GIF/SVG/PDF/PS/EPS export support"
+        required: false
+        default: false
+        type: boolean
+  workflow_call:
+    inputs:
+      octave_version:
+        description: "GNU Octave version"
+        required: false
+        default: "11.3.0"
+        type: string
+      graphics_exports:
+        description: "Build headless graphics export dependencies"
+        required: false
+        default: false
+        type: boolean
 
 jobs:
   build-octave:
     runs-on: ubuntu-latest
     env:
       ANDROID_API: "28"
-      OCTAVE_VER: ${{ github.event.inputs.octave_version || '11.3.0' }}
+      OCTAVE_VER: ${{ inputs.octave_version || '11.3.0' }}
+      BUILD_GRAPHICS_EXPORTS: ${{ inputs.graphics_exports && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -103,11 +122,30 @@ jobs:
         run: bash scripts/build_deps.sh
 
       - name: Save Octave dependencies cache
-        if: always() && steps.cache-deps.outputs.cache-hit != 'true'
+        if: success() && steps.cache-deps.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ~/android-octave-deps
           key: octave-deps-api28-v1-${{ hashFiles('scripts/build_deps.sh') }}
+
+      - name: Restore graphics dependencies cache
+        if: env.BUILD_GRAPHICS_EXPORTS == '1'
+        id: cache-graphics
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/android-octave-graphics-deps
+          key: octave-graphics-api28-v1-${{ hashFiles('scripts/build_graphics_deps.sh') }}
+
+      - name: Build headless graphics dependencies
+        if: env.BUILD_GRAPHICS_EXPORTS == '1'
+        run: bash scripts/build_graphics_deps.sh
+
+      - name: Save graphics dependencies cache
+        if: success() && env.BUILD_GRAPHICS_EXPORTS == '1' && steps.cache-graphics.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/android-octave-graphics-deps
+          key: octave-graphics-api28-v1-${{ hashFiles('scripts/build_graphics_deps.sh') }}
 
       - name: Build GNU Octave for aarch64-linux-android
         run: bash scripts/build_octave.sh
@@ -121,5 +159,5 @@ jobs:
       - name: Upload Octave Android artifact
         uses: actions/upload-artifact@v4
         with:
-          name: octave-aarch64-android
+          name: ${{ inputs.graphics_exports && 'octave-aarch64-android-headless-graphics' || 'octave-aarch64-android' }}
           path: ~/octave-*-aarch64-linux-android.tar.gz

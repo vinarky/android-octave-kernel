@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OCTAVE_VER="${OCTAVE_VER:-11.3.0}"
 DEPS_PREFIX="${DEPS_PREFIX:-$HOME/android-octave-deps}"
 DIST_DIR="${DIST_DIR:-$HOME/octave-android-dist}"
+OCTAVE_ANDROID_ROOT="${OCTAVE_ANDROID_ROOT:-/data/data/com.vinarky.vithon/files/toolchains/usr}"
 WORK_DIR="/tmp/octave-src"
 NPROC="$(nproc)"
 
@@ -33,7 +35,12 @@ export FC="$FC"
 export AR="$NDK_TOOLCHAIN/bin/llvm-ar"
 export RANLIB="$NDK_TOOLCHAIN/bin/llvm-ranlib"
 export STRIP="$NDK_TOOLCHAIN/bin/llvm-strip"
+GRAPHICS_DEPS_PREFIX="${GRAPHICS_DEPS_PREFIX:-$HOME/android-octave-graphics-deps}"
 export PKG_CONFIG_PATH="$DEPS_PREFIX/lib/pkgconfig"
+if [ "${BUILD_GRAPHICS_EXPORTS:-0}" = "1" ]; then
+    export PKG_CONFIG_PATH="$GRAPHICS_DEPS_PREFIX/lib/pkgconfig:$PKG_CONFIG_PATH"
+fi
+export PKG_CONFIG_LIBDIR="$PKG_CONFIG_PATH"
 
 export CFLAGS="-O2 -fPIC -mno-outline-atomics -I$DEPS_PREFIX/include"
 export CXXFLAGS="-O2 -fPIC -mno-outline-atomics -I$DEPS_PREFIX/include"
@@ -150,23 +157,48 @@ echo "Building Gnuplot 6.0.0 Engine for Android..."
 echo "=================================================="
 curl -fSLk --retry 3 "https://downloads.sourceforge.net/project/gnuplot/gnuplot/6.0.0/gnuplot-6.0.0.tar.gz" -o gnuplot.tar.gz
 tar -xf gnuplot.tar.gz && cd gnuplot-6.0.0
-./configure \
+GNUPLOT_CONFIGURE_ARGS=(
     --host=aarch64-linux-android \
     --prefix=/usr \
     --without-x \
     --without-qt \
+    --with-bitmap-terminals \
     --with-readline="$DEPS_PREFIX" \
     CPPFLAGS="-I$DEPS_PREFIX/include" \
     LDFLAGS="-L$DEPS_PREFIX/lib -L$GFORTRAN_LIBDIR" \
     LIBS="-lgfortran -ltinfo -lm"
+)
+if [ "${BUILD_GRAPHICS_EXPORTS:-0}" = "1" ]; then
+    GNUPLOT_CONFIGURE_ARGS+=(--with-gd="$GRAPHICS_DEPS_PREFIX")
+fi
+./configure "${GNUPLOT_CONFIGURE_ARGS[@]}" 2>&1 | tee "$WORK_DIR/gnuplot-configure.log"
+if [ "${BUILD_GRAPHICS_EXPORTS:-0}" = "1" ]; then
+    grep -Eiq 'libgd-based png jpeg gif:[[:space:]]+yes' "$WORK_DIR/gnuplot-configure.log" || {
+        echo "Gnuplot did not enable the libgd PNG/JPEG/GIF terminals" >&2
+        exit 1
+    }
+fi
 make -j"$NPROC" && make install DESTDIR="$DIST_DIR"
 cd .. && rm -rf gnuplot*
 
+if [ "${BUILD_GRAPHICS_EXPORTS:-0}" = "1" ]; then
+    mkdir -p "$DIST_DIR/usr/lib"
+    for lib_dir in "$GRAPHICS_DEPS_PREFIX/lib" "$DEPS_PREFIX/lib"; do
+        find "$lib_dir" -maxdepth 1 \( -type f -o -type l \) -name '*.so*' \
+            -exec cp -a -t "$DIST_DIR/usr/lib" {} +
+    done
+    test -x "$DIST_DIR/usr/bin/gs"
+    test -x "$DIST_DIR/usr/bin/gnuplot"
+fi
+
 # Convert PKG_ADD relative paths to absolute Android paths
-find "$DIST_DIR" -type f -name "PKG_ADD" -exec python3 -c '
+find "$DIST_DIR" -type f -name "PKG_ADD" -exec env \
+OCTAVE_VER="$OCTAVE_VER" OCTAVE_ANDROID_ROOT="$OCTAVE_ANDROID_ROOT" python3 -c '
 import sys, os
 p = sys.argv[1]
-oct_dir = "/data/data/com.vinarky.vithon/files/toolchains/usr/lib/octave/11.3.0/oct/aarch64-unknown-linux-android"
+android_root = os.environ["OCTAVE_ANDROID_ROOT"]
+octave_version = os.environ["OCTAVE_VER"]
+oct_dir = f"{android_root}/lib/octave/{octave_version}/oct/aarch64-unknown-linux-android"
 lines = open(p).readlines()
 new_lines = []
 for line in lines:
@@ -197,4 +229,11 @@ if [ -n "$NDK_PATH" ] && [ -d "$NDK_PATH" ]; then
         cp "$LIBOMP_FILE" "$DEPS_PREFIX/lib/" 2>/dev/null || true
         echo "Successfully packaged libomp.so into Octave lib directory"
     fi
+fi
+
+if [ "${BUILD_GRAPHICS_EXPORTS:-0}" = "1" ]; then
+    cp "$SCRIPT_DIR/test_headless_graphics.sh" "$DIST_DIR/usr/bin/test-headless-graphics"
+    cp "$SCRIPT_DIR/android-octave-env.sh" "$DIST_DIR/usr/bin/android-octave-env.sh"
+    chmod +x "$DIST_DIR/usr/bin/test-headless-graphics"
+    chmod +x "$DIST_DIR/usr/bin/android-octave-env.sh"
 fi
