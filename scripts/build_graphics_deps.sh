@@ -2,6 +2,7 @@
 set -euo pipefail
 
 : "${NDK_TOOLCHAIN:?NDK_TOOLCHAIN is required}"
+: "${NDK_CMAKE_TOOLCHAIN:?NDK_CMAKE_TOOLCHAIN is required}"
 : "${ANDROID_API:?ANDROID_API is required}"
 : "${TOOLCHAIN_WRAPPER_CC:?TOOLCHAIN_WRAPPER_CC is required}"
 : "${TOOLCHAIN_WRAPPER_CXX:?TOOLCHAIN_WRAPPER_CXX is required}"
@@ -11,6 +12,11 @@ WORK_DIR="${GRAPHICS_WORK_DIR:-/tmp/octave-graphics-deps}"
 DIST_DIR="${DIST_DIR:-$HOME/octave-android-dist}"
 HOST="aarch64-linux-android"
 NPROC="$(nproc)"
+
+if [ ! -f "$NDK_CMAKE_TOOLCHAIN" ]; then
+  echo "Android NDK CMake toolchain not found: $NDK_CMAKE_TOOLCHAIN" >&2
+  exit 1
+fi
 
 mkdir -p "$DEPS_PREFIX/bin" "$WORK_DIR" "$DIST_DIR/usr"
 export CC="$TOOLCHAIN_WRAPPER_CC"
@@ -33,7 +39,7 @@ build_jpeg_turbo() {
     -o libjpeg-turbo.tar.gz
   tar -xzf libjpeg-turbo.tar.gz
   cmake -S libjpeg-turbo-3.0.4 -B libjpeg-turbo-3.0.4/build-android \
-    -DCMAKE_TOOLCHAIN_FILE="$NDK_TOOLCHAIN/build/cmake/android.toolchain.cmake" \
+    -DCMAKE_TOOLCHAIN_FILE="$NDK_CMAKE_TOOLCHAIN" \
     -DANDROID_ABI=arm64-v8a \
     -DANDROID_PLATFORM="android-$ANDROID_API" \
     -DCMAKE_INSTALL_PREFIX="$DEPS_PREFIX" \
@@ -53,7 +59,7 @@ build_gd() {
       -o libgd.tar.gz
     tar -xzf libgd.tar.gz
     cmake -S libgd-2.3.3 -B libgd-2.3.3/build-android \
-      -DCMAKE_TOOLCHAIN_FILE="$NDK_TOOLCHAIN/build/cmake/android.toolchain.cmake" \
+      -DCMAKE_TOOLCHAIN_FILE="$NDK_CMAKE_TOOLCHAIN" \
       -DANDROID_ABI=arm64-v8a \
       -DANDROID_PLATFORM="android-$ANDROID_API" \
       -DCMAKE_INSTALL_PREFIX="$DEPS_PREFIX" \
